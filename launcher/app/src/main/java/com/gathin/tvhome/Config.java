@@ -297,6 +297,8 @@ final class Config {
     boolean dockNames;
     /** Names under tiles at all (config.xml, show_names); false hides them in the dock and the grid. */
     boolean showNames = true;
+    /** dock_offset: dp the dock row sits lower (positive) or higher (negative) than its usual place. */
+    int dockOffsetDp;
 
     /** A theme's wallpaper_rotation_seconds: rotate the collection this often; 0 leaves it to the minutes. */
     int wallpaperRotationSeconds;
@@ -541,6 +543,7 @@ final class Config {
         boolean alwaysShowNames = res.getBoolean(R.bool.always_show_names);
         boolean dockNames = res.getBoolean(R.bool.dock_names);
         boolean showNames = res.getBoolean(R.bool.show_names);
+        int dockOffset = res.getInteger(R.integer.dock_offset);
         boolean wallpaperTrueColor = res.getBoolean(R.bool.wallpaper_true_color);
         boolean focusOvershoot = res.getBoolean(R.bool.focus_overshoot);
         boolean wallpaperCaptions = res.getBoolean(R.bool.wallpaper_captions);
@@ -665,6 +668,7 @@ final class Config {
             alwaysShowNames = bool(json, "always_show_names", alwaysShowNames);
             dockNames = bool(json, "dock_names", dockNames);
             showNames = bool(json, "show_names", showNames);
+            dockOffset = integer(json, "dock_offset", dockOffset, -120, 120);
             wallpaperTrueColor = bool(json, "wallpaper_true_color", wallpaperTrueColor);
             focusOvershoot = bool(json, "focus_overshoot", focusOvershoot);
             wallpaperCaptions = bool(json, "wallpaper_captions", wallpaperCaptions);
@@ -797,6 +801,7 @@ final class Config {
         config.gridLayout = Collections.unmodifiableList(gridLayout);
         config.dockNames = dockNames;
         config.showNames = showNames;
+        config.dockOffsetDp = dockOffset;
         config.wallpaperRotationSeconds = rotationSeconds;
         return config;
     }

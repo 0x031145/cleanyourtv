@@ -430,6 +430,9 @@
     <!-- Names under tiles at all. false hides them everywhere, the focused tile's included, and wins over
          always_show_names and dock_names. -->
     <bool name="show_names">true</bool>
+    <!-- dp the dock row sits lower (positive) or higher (negative) than its usual place, -120 to 120. The usual
+         place leaves the top of the next row peeking out under the dock; about 24 lowers it past the screen edge. -->
+    <integer name="dock_offset">0</integer>
     <!-- Wallpapers decode as RGB_565 (2 bytes a pixel, 4 MB at 1080p), which bands dark gradients such as a night
          sky, most of all under wallpaper_dim. true decodes them in 32-bit colour: 8 MB, for TVs with 2 GB or more. -->
     <bool name="wallpaper_true_color">false</bool>
