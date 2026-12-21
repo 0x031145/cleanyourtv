@@ -290,6 +290,8 @@ final class Config {
     final boolean singleRow;
     /** With single_row, the band runs behind every app in the row, not only the dock apps (config.xml, dock_band_all). */
     final boolean dockBandAll;
+    /** Where the tiles below the dock go, cell by cell (config.xml, grid_layout; see GridLayout); empty keeps the usual grid. */
+    List<String> gridLayout = Collections.emptyList();
 
     private Config(List<String> dockApps, boolean fillDock, List<String> hiddenApps, List<String> libraryApps, List<String> libraryExcludedApps, String liveTvPackage,
                    String liveTvAction, String liveTvInputId, Map<String, String> launchActions, Map<String, String> appLabels,
@@ -573,6 +575,7 @@ final class Config {
         String glassStyle = res.getString(R.string.glass_style);
         boolean singleRow = res.getBoolean(R.bool.single_row);
         boolean dockBandAll = res.getBoolean(R.bool.dock_band_all);
+        List<String> gridLayout = layoutList(Arrays.asList(res.getStringArray(R.array.grid_layout)));
         boolean applied = false;
 
         File dir = dir(ctx);
@@ -584,6 +587,7 @@ final class Config {
             dock = stringList(json, "dock_apps", dock);
             fillDock = bool(json, "fill_dock", fillDock);
             hidden = stringList(json, "hidden_apps", hidden);
+            gridLayout = layoutList(json, "grid_layout", gridLayout);
             libraryApps = stringList(json, "library_apps", libraryApps);
             libraryExcludedApps = stringList(json, "library_excluded_apps", libraryExcludedApps);
             liveTv = string(json, "live_tv_package", liveTv);
@@ -743,7 +747,7 @@ final class Config {
         Festival festival = json == null ? Festival.NONE : Festival.parse(festivalName(json),
                 string(json, "festival_until", ""), string(json, "greeting", ""), string(json, "accent_color", ""));
 
-        return new Config(dock, fillDock, hidden, libraryApps, libraryExcludedApps, liveTv, liveTvAction, liveTvInputId, packageMap(launchActions), packageMap(appLabels),
+        Config config = new Config(dock, fillDock, hidden, libraryApps, libraryExcludedApps, liveTv, liveTvAction, liveTvInputId, packageMap(launchActions), packageMap(appLabels),
                 packageMap(appBanners), panelService, panelAction, panelExtra, coocaaSources, inputAction, inputSources, inputUriScheme, Math.max(1, columns),
                 Math.max(0, rowsBelow), animations, advancedEffects, shamsi, greetingName, moduleCards, reducedMotion, bootToLiveTv,
                 openOnStartChoice, dockTitle, dockRow, topMenu, launcherSettingsButton, reorderButton, showNetworkPill, showInputsPill,
@@ -759,6 +763,8 @@ final class Config {
                 dateBelowClock, vpnPill, locale, powerOnHomeAlways, inputsConnectedOnly, inputsCecStateOnly,
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap,
                 settingsKeyClearTask, powerMenuViaSettings, settingsButtonPanel);
+        config.gridLayout = Collections.unmodifiableList(gridLayout);
+        return config;
     }
 
     /**
@@ -955,6 +961,25 @@ final class Config {
             if (eq <= 0) continue;
             String pkg = entry.substring(0, eq).trim(), value = entry.substring(eq + 1).trim();
             if (!pkg.isEmpty() && !value.isEmpty()) out.put(pkg, value);
+        }
+        return out;
+    }
+
+    /** grid_layout entries, trimmed; unlike stringList an empty string stays, as an empty cell. */
+    private static List<String> layoutList(List<String> items) {
+        List<String> out = new ArrayList<>();
+        for (String item : items) out.add(item == null ? "" : item.trim());
+        return out;
+    }
+
+    private static List<String> layoutList(JSONObject o, String key, List<String> fallback) {
+        Object v = o.opt(key);
+        if (!(v instanceof JSONArray)) return fallback;
+        JSONArray a = (JSONArray) v;
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) {
+            Object item = a.opt(i);
+            out.add(item instanceof String ? ((String) item).trim() : "");
         }
         return out;
     }

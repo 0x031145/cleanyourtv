@@ -29,6 +29,13 @@
     <bool name="fill_dock">true</bool>
 
     <!-- Apps never shown as tiles (e.g. the Live TV app, which the Inputs menu already covers). -->
+    <!-- grid_layout: where the tiles below the dock go, cell by cell (GridLayout.java). A package name places
+         that app; "-" is an empty cell; "# Title" ends the row and puts Title above the next one ("#" alone only
+         ends the row); "## Text" is a cell with Text instead of an app; "*" is every app the list does not name.
+         Without "*" those follow on a row of their own. Needs dock_row, not single_row; reorder mode shows the
+         plain grid. Empty: the usual alphabetical grid. A theme sets it as "grid_layout" ("" is an empty cell). -->
+    <string-array name="grid_layout" translatable="false" />
+
     <string-array name="hidden_apps">
         <item>com.mediatek.wwtv.tvcenter</item>
         <item>com.mitv.gallery</item>

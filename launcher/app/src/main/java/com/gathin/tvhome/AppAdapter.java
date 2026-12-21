@@ -69,7 +69,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     static final class Entry {
-        static final int APP = 0, HOME_SETTINGS = 1, CARD = 2, EMPTY = 3;
+        static final int APP = 0, HOME_SETTINGS = 1, CARD = 2, EMPTY = 3, TEXT = 4;
 
         final int kind;
         final String label;
@@ -224,6 +224,12 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     /** Packages drawn from their icon and name even when they have a banner (config.xml icon_tiles). */
     private final Set<String> iconTiles;
     private final List<Entry> items = new ArrayList<>();
+    /** grid_layout (config.xml or a theme): where the tiles below the dock go; empty keeps the usual grid. */
+    private final List<String> gridLayout;
+    /** Adapter row -> title drawn above it (GridHeadingDecoration), from the last reload with grid_layout. */
+    private final Map<Integer, String> headings = new HashMap<>();
+    /** grid_layout arranged the tiles at the last reload (not in reorder mode). */
+    private boolean layoutApplied;
 
     AppAdapter(Context ctx, TileListener listener, int dockSize, Config cfg) {
         this.ctx = ctx;
@@ -231,6 +237,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.dockSize = dockSize;
         this.favourites = cfg.dockApps;
         this.fillDock = cfg.fillDock;
+        this.gridLayout = cfg.gridLayout;
         this.hidden = new HashSet<>(cfg.hiddenApps);
         this.libraryPreload = new HashSet<>(cfg.libraryApps);
         this.animations = cfg.animations;
@@ -340,11 +347,16 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
         docked = 0;
         while (docked < fresh.size() && isDocked(fresh.get(docked))) docked++;
-        emptySlots = dockRow && !reordering ? DockSlots.empty(docked, dockSize, fresh.size(), fillDock) : 0;
+        // grid_layout places the grid's tiles itself, so free dock slots stay empty rather than taking its first apps.
+        boolean layout = !gridLayout.isEmpty() && dockRow && !singleRow && !reordering;
+        emptySlots = dockRow && !reordering ? DockSlots.empty(docked, dockSize, fresh.size(), fillDock && !layout) : 0;
         for (int i = 0; i < emptySlots; i++) {
             fresh.add(docked + i, new Entry(Entry.EMPTY, "", new ComponentName(ctx, "empty-dock-slot-" + i),
                     null, null, null, 0));
         }
+        headings.clear();
+        layoutApplied = layout && fresh.size() > dockSize;
+        if (layoutApplied) applyGridLayout(fresh);
         items.clear();
         items.addAll(fresh);
         notifyDataSetChanged();
@@ -466,6 +478,26 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (isLibraryAt(position)) return;
         Holder h = (Holder) holder;
         Entry e = items.get(position);
+        if (e.kind == Entry.TEXT) {
+            // grid_layout "## Text": the words in the cell, on no card, and no focus.
+            h.card.setVisibility(View.VISIBLE);
+            h.card.setFocusable(false);
+            h.card.setBackground(null);
+            h.card.setScaleX(1f);
+            h.card.setScaleY(1f);
+            h.card.setTranslationY(0f);
+            h.card.setTranslationZ(0f);
+            h.name.setVisibility(View.INVISIBLE);
+            h.banner.setImageDrawable(null);
+            h.banner.setVisibility(View.GONE);
+            h.icon.setImageDrawable(null);
+            h.icon.setVisibility(View.GONE);
+            h.label.setText(e.label);
+            h.label.setVisibility(View.VISIBLE);
+            h.card.setOnClickListener(null);
+            h.card.setOnLongClickListener(null);
+            return;
+        }
         if (e.kind == Entry.EMPTY) {
             // A free dock slot keeps its place in the row and the band, but shows nothing and takes no focus.
             h.card.setVisibility(View.INVISIBLE);
@@ -626,7 +658,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         List<String> keys = new ArrayList<>();
         for (int i = 0; i < movableCount(); i++) {
             Entry e = items.get(i);
-            if (e.kind != Entry.EMPTY) keys.add(e.component.flattenToShortString());
+            if (e.kind != Entry.EMPTY && e.kind != Entry.TEXT) keys.add(e.component.flattenToShortString());
         }
         return keys;
     }
@@ -662,9 +694,83 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return emptySlots > 0 ? docked : dockSize;
     }
 
-    /** A position focus can land on: an empty dock slot gives the last dock app. */
+    /** A position focus can land on: an empty dock slot gives the last dock app, a grid_layout gap the nearest app. */
     int focusablePosition(int position) {
-        return DockSlots.focusable(position, docked, emptySlots);
+        int p = DockSlots.focusable(position, docked, emptySlots);
+        if (!layoutApplied || focusableAt(p)) return p;
+        for (int d = 1; d < items.size(); d++) {
+            if (focusableAt(p - d)) return p - d;
+            if (focusableAt(p + d)) return p + d;
+        }
+        return p;
+    }
+
+    /**
+     * grid_layout (config.xml or a theme): the dock row as it is, then the tiles below it in the layout's cells.
+     * The optional Default-home tile stays last.
+     */
+    private void applyGridLayout(List<Entry> fresh) {
+        int end = fresh.size();
+        Entry homeSettings = fresh.get(end - 1).kind == Entry.HOME_SETTINGS ? fresh.remove(--end) : null;
+        List<Entry> grid = new ArrayList<>(fresh.subList(dockSize, end));
+        Map<Integer, String> rows = new HashMap<>();
+        List<Entry> arranged = GridLayout.arrange(grid, gridLayout, dockSize, new GridLayout.Cells<Entry>() {
+            @Override public Entry empty(int index) {
+                return new Entry(Entry.EMPTY, "", new ComponentName(ctx, "grid-layout-gap-" + index), null, null, null, 0);
+            }
+
+            @Override public Entry text(String text, int index) {
+                return new Entry(Entry.TEXT, text, new ComponentName(ctx, "grid-layout-text-" + index), null, null, null, 0);
+            }
+
+            @Override public String packageOf(Entry tile) {
+                return tile.pkg;
+            }
+        }, rows);
+        fresh.subList(dockSize, fresh.size()).clear();
+        fresh.addAll(arranged);
+        if (homeSettings != null) fresh.add(homeSettings);
+        // Rows count from the dock row, which is row 0 of the adapter.
+        for (Map.Entry<Integer, String> row : rows.entrySet()) headings.put(row.getKey() + 1, row.getValue());
+    }
+
+    /** grid_layout arranged the tiles at the last reload. */
+    boolean hasGridLayout() {
+        return layoutApplied;
+    }
+
+    /** The grid_layout title drawn above this adapter row, or null. */
+    String headingForRow(int row) {
+        return headings.get(row);
+    }
+
+    /** A tile focus can sit on: an app, a card or the Default-home tile, not an empty or text cell. */
+    boolean focusableAt(int position) {
+        if (position < 0 || position >= items.size()) return false;
+        int kind = items.get(position).kind;
+        return kind != Entry.EMPTY && kind != Entry.TEXT;
+    }
+
+    /**
+     * grid_layout: where a D-pad step from this tile lands, skipping empty and text cells, or -1 when there is no
+     * tile that way. Left/Right stay in the row; Up/Down take the nearest tile in the next row that has one.
+     */
+    int layoutStep(int position, int rowStep, int columnStep) {
+        int columns = dockSize, count = items.size();
+        int row = position / columns, column = position % columns;
+        if (columnStep != 0) {
+            for (int c = column + columnStep; c >= 0 && c < columns; c += columnStep) {
+                if (focusableAt(row * columns + c)) return row * columns + c;
+            }
+            return -1;
+        }
+        for (int r = row + rowStep; r >= 0 && r * columns < count; r += rowStep) {
+            for (int d = 0; d < columns; d++) {
+                if (column - d >= 0 && focusableAt(r * columns + column - d)) return r * columns + column - d;
+                if (column + d < columns && focusableAt(r * columns + column + d)) return r * columns + column + d;
+            }
+        }
+        return -1;
     }
 
     String labelAt(int position) {

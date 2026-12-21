@@ -668,7 +668,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     return true;
                 }
                 if (dockRow && getPosition(child) < COLUMNS) return false;
-                int top = child.getTop() + rect.top;
+                // From the top of the row's decoration, so a grid_layout title above the row scrolls in with it.
+                int top = child.getTop() + rect.top - getTopDecorationHeight(child);
                 int bottom = top + rect.height();
                 // A row already fully on screen stays put, even inside the bottom padding (the last row
                 // rows_below_dock leaves visible ends there; nudging it up was the bug). A row that has to scroll
@@ -710,6 +711,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     AnimationUtils.loadAnimation(this, R.anim.tile_enter), 0.06f));
         }
         adapter = new AppAdapter(this, this, COLUMNS, cfg);
+        if (dockRow && !singleRow && !cfg.gridLayout.isEmpty()) {
+            grid.addItemDecoration(new GridHeadingDecoration(this, adapter, COLUMNS, density));
+        }
         dockApps = cfg.dockApps;
         fillDockLeavesSlots = !cfg.fillDock;
         Order savedOrder = Order.load(Order.file(this));
@@ -2531,6 +2535,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
             return !forward && position == 0;
         }
+        if (adapter.hasGridLayout()) return onLayoutKey(position, keyCode, count);
         // Horizontal: swallow the key at a row's ends so focus never wraps to the next row or
         // escapes up into the top bar. Mid-row moves fall through to the default focus search.
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -2559,6 +2564,38 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // The default focus search clicks for Left/Right; Up/Down are handled here, so click for them too.
         grid.playSoundEffect(keyCode == KeyEvent.KEYCODE_DPAD_UP
                 ? SoundEffectConstants.NAVIGATION_UP : SoundEffectConstants.NAVIGATION_DOWN);
+        return true;
+    }
+
+    /**
+     * grid_layout: every D-pad move is placed here, since the default focus search would cut across a gap into a
+     * diagonal row. Up from the dock goes to the top bar; past the last row is the library pill, if shown.
+     */
+    private boolean onLayoutKey(int position, int keyCode, int count) {
+        boolean horizontal = keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP && position < COLUMNS) return false;
+        int target;
+        if (horizontal) {
+            boolean forward = rtlAppGrid ? keyCode == KeyEvent.KEYCODE_DPAD_LEFT : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
+            int step = (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) != rtlAppGrid ? 1 : -1;
+            target = adapter.layoutStep(position, 0, step);
+            if (target < 0) {
+                if (forward && position == adapter.focusablePosition(count - 1) && adapter.isLibraryAt(count)) {
+                    focusLibrary();
+                }
+                return true;
+            }
+        } else {
+            target = adapter.layoutStep(position, keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1, 0);
+            if (target < 0) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && adapter.isLibraryAt(count)) focusLibrary();
+                return true;
+            }
+        }
+        focusTile(target);
+        grid.playSoundEffect(horizontal
+                ? (keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? SoundEffectConstants.NAVIGATION_LEFT : SoundEffectConstants.NAVIGATION_RIGHT)
+                : (keyCode == KeyEvent.KEYCODE_DPAD_UP ? SoundEffectConstants.NAVIGATION_UP : SoundEffectConstants.NAVIGATION_DOWN));
         return true;
     }
 
