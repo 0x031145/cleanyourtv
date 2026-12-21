@@ -130,6 +130,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Idle time on Home before only the wallpaper shows; 0 is off (theme idle_wallpaper_seconds). */
     private long idleWallpaperMs;
     private final Runnable coverWithWallpaper = this::coverWhenIdle;
+    /** header_scrim's height: the header and a little below, so the fade ends before the dock. */
+    private static final int HEADER_SCRIM_DP = 210;
     /** The key that brought the tiles back from the wallpaper: its repeats and its release go nowhere. */
     private int uncoverKey = KeyEvent.KEYCODE_UNKNOWN;
     private String liveTvAction;
@@ -575,6 +577,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // The clock's own white for the date and the line before it, instead of their dimmed whites.
             ((TextView) findViewById(R.id.date)).setTextColor(Color.WHITE);
             findViewById(R.id.clockDivider).setBackgroundColor(Color.WHITE);
+        }
+        if (cfg.headerScrim > 0) {
+            root.addView(headerScrim(cfg.headerScrim), root.indexOfChild(findViewById(R.id.sky)));
+            shadeHeaderTexts();
+        }
+        if (cfg.idleWallpaperClock && idleWallpaperMs > 0) {
+            View clockCopy = new ViewMirror(this, findViewById(R.id.clock));
+            View ampmCopy = new ViewMirror(this, findViewById(R.id.ampm));
+            wallpaperPlayer.keepOnCover(cfg.headerScrim > 0
+                    ? new View[] {headerScrim(cfg.headerScrim), clockCopy, ampmCopy}
+                    : new View[] {clockCopy, ampmCopy});
         }
         if (getResources().getBoolean(R.bool.rtl_menu_bar)) {
             // Center Hebrew greetings over the numeric time, independent of a visible AM/PM label. The clock's row
@@ -1351,6 +1364,31 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (resumed && idleClockMs > 0) root.postDelayed(showIdleClock, idleClockMs);
         root.removeCallbacks(coverWithWallpaper);
         if (resumed && idleWallpaperMs > 0) root.postDelayed(coverWithWallpaper, idleWallpaperMs);
+    }
+
+    /** header_scrim: black at the top edge, fading out below the header, so its texts and pills read over a bright
+     *  picture. Above the wallpaper and under everything else; one more copy goes on the idle cover. */
+    private View headerScrim(int percent) {
+        int top = Math.round(percent * 2.55f);
+        View scrim = new View(this);
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {top << 24, Math.round(top * 0.4f) << 24, 0}));
+        scrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        scrim.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.round(HEADER_SCRIM_DP * getResources().getDisplayMetrics().density)));
+        return scrim;
+    }
+
+    /** header_scrim: a soft shadow under the header's texts, for fine bright detail the scrim alone leaves. */
+    private void shadeHeaderTexts() {
+        float dp = getResources().getDisplayMetrics().density;
+        for (int id : new int[] {R.id.greeting, R.id.clock, R.id.ampm, R.id.date, R.id.shamsiDate, R.id.lunarDate}) {
+            TextView text = findViewById(id);
+            text.setShadowLayer(5 * dp, 0, dp, 0xA0000000);
+            // The blur reaches past the text's own box; clipped there it would show a hard edge.
+            ((ViewGroup) text.getParent()).setClipChildren(false);
+        }
+        ((ViewGroup) clockBlock).setClipChildren(false);
     }
 
     /** Not over a menu, a prompt or a reorder: those wait for an answer that a hidden screen cannot show. */

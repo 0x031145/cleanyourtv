@@ -38,6 +38,8 @@ final class WallpaperPlayer {
     private final long crossfadeMs;
     /** idle_wallpaper_seconds: the picture again, over all of Home, while Home is idle; null until first used. */
     private WallpaperStage cover;
+    /** Views drawn over the picture on the cover, such as the clock (idle_wallpaper_clock). */
+    private View[] onCover = new View[0];
     private boolean covered;
     private final int backgroundColor;
     private final List<File> files;
@@ -322,6 +324,11 @@ final class WallpaperPlayer {
         if (old != null && old != bitmap) root.postDelayed(old::recycle, crossfadeMs + 500);
     }
 
+    /** Views to keep on screen over the cover, in drawing order; set before the first cover(). */
+    void keepOnCover(View... views) {
+        onCover = views;
+    }
+
     /** Whether Home shows only the picture (cover). */
     boolean covered() {
         return covered;
@@ -331,7 +338,10 @@ final class WallpaperPlayer {
     void cover() {
         if (covered || closed || current == null) return;
         covered = true;
-        if (cover == null) cover = new WallpaperStage(root.getContext());
+        if (cover == null) {
+            cover = new WallpaperStage(root.getContext());
+            for (View view : onCover) cover.addView(view);
+        }
         cover.animate().cancel();
         if (cover.getParent() == null) {
             root.addView(cover, new FrameLayout.LayoutParams(

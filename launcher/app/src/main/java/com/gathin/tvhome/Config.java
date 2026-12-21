@@ -306,6 +306,12 @@ final class Config {
     /** A theme's wallpaper_crossfade_ms: a new picture fades in over the last one this long; 0 swaps at once. */
     int wallpaperCrossfadeMs;
 
+    /** A theme's idle_wallpaper_clock: the clock stays on screen while Home shows only the wallpaper. */
+    boolean idleWallpaperClock;
+
+    /** A theme's header_scrim: percent of black at the top edge, fading out below the header; 0 is off. */
+    int headerScrim;
+
     /** A theme's idle_wallpaper_seconds: Home untouched this long shows only the wallpaper; 0 is off. */
     long idleWallpaperMs;
 
@@ -818,6 +824,8 @@ final class Config {
             // Under MIN_ROTATION_SECONDS, so a fade always ends before the next picture is due.
             config.wallpaperCrossfadeMs = integer(json, "wallpaper_crossfade_ms", 0, 0, 3000);
             config.idleWallpaperMs = idleWallpaperMs(integer(json, "idle_wallpaper_seconds", 0, 0, 3600));
+            config.idleWallpaperClock = bool(json, "idle_wallpaper_clock", false);
+            config.headerScrim = integer(json, "header_scrim", 0, 0, 90);
         }
         return config;
     }
