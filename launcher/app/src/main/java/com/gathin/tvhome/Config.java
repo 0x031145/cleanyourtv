@@ -298,6 +298,22 @@ final class Config {
     /** Names under tiles at all (config.xml, show_names); false hides them in the dock and the grid. */
     boolean showNames = true;
 
+    /** A theme's wallpaper_rotation_seconds: rotate the collection this often; 0 leaves it to the minutes. */
+    int wallpaperRotationSeconds;
+
+    /** Shortest rotation: a crossfade and a decode have to fit in between. */
+    static final int MIN_ROTATION_SECONDS = 5;
+
+    /** How often the wallpaper collection rotates: wallpaper_rotation_seconds when set, else the minutes; 0 is off. */
+    long wallpaperIntervalMs() {
+        return rotationIntervalMs(wallpaperRotationSeconds, wallpaperRotationMinutes);
+    }
+
+    static long rotationIntervalMs(int seconds, int minutes) {
+        if (seconds > 0) return Math.max(MIN_ROTATION_SECONDS, seconds) * 1_000L;
+        return minutes * 60_000L;
+    }
+
     /** grid_layout applies: it is set, and the dock is its own row above a grid (dock_row, not single_row). */
     boolean gridLayoutOn() {
         return dockRow && !singleRow && !gridLayout.isEmpty();
@@ -732,6 +748,7 @@ final class Config {
         boolean wallpaperEnabled = json == null || bool(json, "wallpaper", true);
         if (!wallpaperEnabled) wallpaper = null;
         int rotationMinutes = json == null ? 0 : integer(json, "wallpaper_rotation_minutes", 0, 0, 1440);
+        int rotationSeconds = json == null ? 0 : integer(json, "wallpaper_rotation_seconds", 0, 0, 3600);
         int wallpaperDim = json == null ? 0 : integer(json, "wallpaper_dim", 0, 0, 90);
         int dockOpacity = json == null ? 100 : integer(json, "dock_opacity", 100, 30, 100);
         dockOpacity = chosenDockOpacity(choices.getInt(DOCK_OPACITY_KEY, -1), dockOpacity);
@@ -741,7 +758,7 @@ final class Config {
         // An unknown order must not silently change how an existing collection rotates.
         if (!WallpaperRotation.validOrder(wallpaperOrder)) wallpaperOrder = WallpaperRotation.ORDER_SHUFFLE;
         List<File> wallpapers = new ArrayList<>();
-        if (rotationMinutes > 0 && dir != null && wallpaperEnabled) {
+        if ((rotationMinutes > 0 || rotationSeconds > 0) && dir != null && wallpaperEnabled) {
             wallpapers.addAll(WallpaperRotation.images(new File(dir, "wallpapers")));
         }
         if (wallpapers.isEmpty() && wallpaper != null) wallpapers.add(wallpaper);
@@ -780,6 +797,7 @@ final class Config {
         config.gridLayout = Collections.unmodifiableList(gridLayout);
         config.dockNames = dockNames;
         config.showNames = showNames;
+        config.wallpaperRotationSeconds = rotationSeconds;
         return config;
     }
 

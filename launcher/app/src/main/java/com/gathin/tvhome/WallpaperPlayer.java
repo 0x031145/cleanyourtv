@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -39,6 +41,16 @@ final class WallpaperPlayer {
     private final String order;
     private final SharedPreferences preferences;
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
+    /** The tick for a rotation shorter than Home's minute tick (wallpaper_rotation_seconds). */
+    private final Handler ticker = new Handler(Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (!active || closed) return;
+            update();
+            ticker.postDelayed(this, interval);
+        }
+    };
     private final Random random = new Random();
     private final int width;
     /** config wallpaper_true_color: ARGB_8888 instead of RGB_565. */
@@ -68,7 +80,7 @@ final class WallpaperPlayer {
         this.root = root;
         backgroundColor = config.backgroundColor;
         files = new ArrayList<>(config.wallpapers);
-        interval = config.wallpaperRotationMinutes * 60_000L;
+        interval = config.wallpaperIntervalMs();
         bitmapConfig = config.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
         // The dim is painted into the picture (decode), so no full-screen shade layer is drawn on every frame.
         dimColor = config.wallpaperDim > 0 ? (config.wallpaperDim * 255 / 100) << 24 : 0;
@@ -133,10 +145,15 @@ final class WallpaperPlayer {
     void start() {
         active = true;
         update();
+        // Home's minute tick drives a rotation of a minute or more; a shorter one (wallpaper_rotation_seconds) has
+        // its own tick, which runs only while Home is visible.
+        ticker.removeCallbacks(tick);
+        if (interval > 0 && interval < 60_000L) ticker.postDelayed(tick, interval);
     }
 
     void stop() {
         active = false;
+        ticker.removeCallbacks(tick);
     }
 
     /** Drops the wallpaper texture when Home is hidden and Android asks the process to free memory. */
@@ -163,6 +180,7 @@ final class WallpaperPlayer {
 
     void close() {
         active = false;
+        ticker.removeCallbacks(tick);
         closed = true;
         decoder.shutdownNow();
     }
