@@ -226,6 +226,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final List<Entry> items = new ArrayList<>();
     /** grid_layout (config.xml or a theme): where the tiles below the dock go; empty keeps the usual grid. */
     private final List<String> gridLayout;
+    /** grid_layout is set and the grid has a dock row above it (Config.gridLayoutOn). */
+    private final boolean gridLayoutOn;
     /** Adapter row -> title drawn above it (GridHeadingDecoration), from the last reload with grid_layout. */
     private final Map<Integer, String> headings = new HashMap<>();
     /** grid_layout arranged the tiles at the last reload (not in reorder mode). */
@@ -238,6 +240,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.favourites = cfg.dockApps;
         this.fillDock = cfg.fillDock;
         this.gridLayout = cfg.gridLayout;
+        this.gridLayoutOn = cfg.gridLayoutOn();
         this.hidden = new HashSet<>(cfg.hiddenApps);
         this.libraryPreload = new HashSet<>(cfg.libraryApps);
         this.animations = cfg.animations;
@@ -348,7 +351,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         docked = 0;
         while (docked < fresh.size() && isDocked(fresh.get(docked))) docked++;
         // grid_layout places the grid's tiles itself, so free dock slots stay empty rather than taking its first apps.
-        boolean layout = !gridLayout.isEmpty() && dockRow && !singleRow && !reordering;
+        boolean layout = gridLayoutOn && !reordering;
         emptySlots = dockRow && !reordering ? DockSlots.empty(docked, dockSize, fresh.size(), fillDock && !layout) : 0;
         for (int i = 0; i < emptySlots; i++) {
             fresh.add(docked + i, new Entry(Entry.EMPTY, "", new ComponentName(ctx, "empty-dock-slot-" + i),
@@ -492,12 +495,14 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             h.banner.setVisibility(View.GONE);
             h.icon.setImageDrawable(null);
             h.icon.setVisibility(View.GONE);
+            styleLabel(h, true);
             h.label.setText(e.label);
             h.label.setVisibility(View.VISIBLE);
             h.card.setOnClickListener(null);
             h.card.setOnLongClickListener(null);
             return;
         }
+        styleLabel(h, false);
         if (e.kind == Entry.EMPTY) {
             // A free dock slot keeps its place in the row and the band, but shows nothing and takes no focus.
             h.card.setVisibility(View.INVISIBLE);
@@ -643,8 +648,12 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         reordering = on;
     }
 
+    /**
+     * Cells that are not tiles are shown: empty dock slots, or grid_layout's gaps and text cells. Reorder mode
+     * reloads without them first, so every position holds a tile that can move.
+     */
     boolean hasEmptySlots() {
-        return emptySlots > 0;
+        return emptySlots > 0 || layoutApplied;
     }
 
     /** Tiles that can be moved: everything but the "Default home" tile, which always stays last. */
@@ -734,6 +743,23 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         for (Map.Entry<Integer, String> row : rows.entrySet()) headings.put(row.getKey() + 1, row.getValue());
     }
 
+    /**
+     * The card's label as a grid_layout text cell (centred, larger, up to two lines) or as an icon tile's name
+     * (item_app.xml: at the bottom, 13sp, one line). Views are recycled between the two, so both are set.
+     */
+    private static void styleLabel(Holder h, boolean textCell) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) h.label.getLayoutParams();
+        int gravity = textCell ? android.view.Gravity.CENTER : android.view.Gravity.BOTTOM;
+        if (lp.gravity != gravity) {
+            lp.gravity = gravity;
+            h.label.setLayoutParams(lp);
+        }
+        h.label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, textCell ? 20 : 13);
+        // setSingleLine(false) lifts the line limit, so the two-line cap comes after it.
+        h.label.setSingleLine(!textCell);
+        if (textCell) h.label.setMaxLines(2);
+    }
+
     /** grid_layout arranged the tiles at the last reload. */
     boolean hasGridLayout() {
         return layoutApplied;
@@ -756,21 +782,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
      * tile that way. Left/Right stay in the row; Up/Down take the nearest tile in the next row that has one.
      */
     int layoutStep(int position, int rowStep, int columnStep) {
-        int columns = dockSize, count = items.size();
-        int row = position / columns, column = position % columns;
-        if (columnStep != 0) {
-            for (int c = column + columnStep; c >= 0 && c < columns; c += columnStep) {
-                if (focusableAt(row * columns + c)) return row * columns + c;
-            }
-            return -1;
-        }
-        for (int r = row + rowStep; r >= 0 && r * columns < count; r += rowStep) {
-            for (int d = 0; d < columns; d++) {
-                if (column - d >= 0 && focusableAt(r * columns + column - d)) return r * columns + column - d;
-                if (column + d < columns && focusableAt(r * columns + column + d)) return r * columns + column + d;
-            }
-        }
-        return -1;
+        return GridLayout.step(position, rowStep, columnStep, dockSize, items.size(), this::focusableAt);
     }
 
     String labelAt(int position) {

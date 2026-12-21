@@ -293,6 +293,11 @@ final class Config {
     /** Where the tiles below the dock go, cell by cell (config.xml, grid_layout; see GridLayout); empty keeps the usual grid. */
     List<String> gridLayout = Collections.emptyList();
 
+    /** grid_layout applies: it is set, and the dock is its own row above a grid (dock_row, not single_row). */
+    boolean gridLayoutOn() {
+        return dockRow && !singleRow && !gridLayout.isEmpty();
+    }
+
     private Config(List<String> dockApps, boolean fillDock, List<String> hiddenApps, List<String> libraryApps, List<String> libraryExcludedApps, String liveTvPackage,
                    String liveTvAction, String liveTvInputId, Map<String, String> launchActions, Map<String, String> appLabels,
                    Map<String, String> appBanners, String sourcePanelService, String sourcePanelAction,

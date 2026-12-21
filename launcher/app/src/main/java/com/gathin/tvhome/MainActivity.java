@@ -711,11 +711,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     AnimationUtils.loadAnimation(this, R.anim.tile_enter), 0.06f));
         }
         adapter = new AppAdapter(this, this, COLUMNS, cfg);
-        if (dockRow && !singleRow && !cfg.gridLayout.isEmpty()) {
-            grid.addItemDecoration(new GridHeadingDecoration(this, adapter, COLUMNS, density));
-        }
+        if (cfg.gridLayoutOn()) grid.addItemDecoration(new GridHeadingDecoration(this, adapter, COLUMNS, density));
         dockApps = cfg.dockApps;
-        fillDockLeavesSlots = !cfg.fillDock;
+        // grid_layout keeps free dock slots empty (AppAdapter.reload), so a reorder saves the dock the same way as
+        // with fill_dock false, and the reload after it brings the layout back.
+        fillDockLeavesSlots = !cfg.fillDock || cfg.gridLayoutOn();
         Order savedOrder = Order.load(Order.file(this));
         adapter.setSavedOrder(Order.ranks(savedOrder, dockApps), Order.docked(savedOrder, dockApps));
         grid.setAdapter(adapter);

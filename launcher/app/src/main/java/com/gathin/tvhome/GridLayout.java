@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntPredicate;
 
 /**
  * grid_layout (config.xml, or a theme's config.json): where the tiles below the dock go, cell by cell.
@@ -50,6 +51,39 @@ final class GridLayout {
 
     static boolean isPackage(String item) {
         return !isEmpty(item) && !isText(item) && !isHeading(item) && !item.equals(REST);
+    }
+
+    /**
+     * Where a D-pad step lands in a grid with cells focus cannot take (empty and text cells), or -1 when there is
+     * no tile that way. Left/Right stay in the row; Up/Down skip rows without a tile and take the nearest tile in
+     * the row they reach, the same column first, then the closer side, left before right.
+     *
+     * @param position   the focused cell
+     * @param rowStep    -1 up, 1 down, 0 for a sideways step
+     * @param columnStep -1 towards position 0, 1 away from it, 0 for an up/down step
+     * @param columns    cells per row
+     * @param count      cells in the grid
+     * @param focusable  whether focus can take the cell at a position
+     */
+    static int step(int position, int rowStep, int columnStep, int columns, int count, IntPredicate focusable) {
+        int row = position / columns, column = position % columns;
+        if (columnStep != 0) {
+            for (int c = column + columnStep; c >= 0 && c < columns; c += columnStep) {
+                int p = row * columns + c;
+                if (p < count && focusable.test(p)) return p;
+            }
+            return -1;
+        }
+        for (int r = row + rowStep; r >= 0 && r * columns < count; r += rowStep) {
+            for (int d = 0; d < columns; d++) {
+                int left = column - d, right = column + d;
+                if (left >= 0 && r * columns + left < count && focusable.test(r * columns + left)) return r * columns + left;
+                if (right < columns && r * columns + right < count && focusable.test(r * columns + right)) {
+                    return r * columns + right;
+                }
+            }
+        }
+        return -1;
     }
 
     /**
