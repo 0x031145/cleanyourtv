@@ -13,11 +13,15 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -31,9 +35,11 @@ import java.util.regex.Pattern;
  *   content delete --uri content://com.gathin.tvhome.theme/wallpapers      (every image in the collection)
  *   content read --uri content://com.gathin.tvhome.theme/order.txt         (the owner's tile order, read-only)
  *   content read --uri content://com.gathin.tvhome.theme/tile/com.netflix.ninja.png   (that app's tile, 320x180)
+ *   content read --uri content://com.gathin.tvhome.theme/labels.tsv        (package TAB name, apps with a launcher entry)
  */
 public class ThemeProvider extends ContentProvider {
 
+    static final String LABELS = "labels.tsv";
     static final String TILE_DIR = "tile";
     static final String TILE_SUFFIX = ".png";
     private static final int TILE_WIDTH = 320, TILE_HEIGHT = 180;
@@ -55,6 +61,10 @@ public class ThemeProvider extends ContentProvider {
         if (isOrder(uri)) {
             if (!"r".equals(mode)) throw new FileNotFoundException(String.valueOf(uri));
             return ParcelFileDescriptor.open(Order.file(getContext()), ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+        if (isLabels(uri)) {
+            if (!"r".equals(mode)) throw new FileNotFoundException(String.valueOf(uri));
+            return labels();
         }
         // A tile's artwork for a config editor; drawn off screen, nothing shows on the TV.
         String tilePkg = tilePackage(uri.getPathSegments());
@@ -91,20 +101,51 @@ public class ThemeProvider extends ContentProvider {
         Bitmap bitmap = Bitmap.createBitmap(TILE_WIDTH, TILE_HEIGHT, Bitmap.Config.ARGB_8888);
         banner.setBounds(0, 0, TILE_WIDTH, TILE_HEIGHT);
         banner.draw(new Canvas(bitmap));
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
+        bitmap.recycle();
+        return readOnly(png.toByteArray(), pkg);
+    }
+
+    /**
+     * labels.tsv: "package&lt;TAB&gt;name" for every app with a TV or a phone launcher entry, the name as Home shows it
+     * before app_labels (the TV entry's name when an app has both).
+     */
+    private ParcelFileDescriptor labels() throws FileNotFoundException {
+        PackageManager pm = getContext().getPackageManager();
+        Map<String, String> names = new LinkedHashMap<>();
+        for (String category : new String[] {Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+            for (ResolveInfo ri : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(category), 0)) {
+                if (ri.activityInfo == null) continue;
+                String pkg = ri.activityInfo.packageName;
+                if (!names.containsKey(pkg)) names.put(pkg, Cards.cleanLabel(String.valueOf(ri.loadLabel(pm)), pkg));
+            }
+        }
+        StringBuilder text = new StringBuilder();
+        for (Map.Entry<String, String> entry : names.entrySet()) {
+            text.append(entry.getKey()).append('\t').append(entry.getValue()).append('\n');
+        }
+        return readOnly(text.toString().getBytes(StandardCharsets.UTF_8), LABELS);
+    }
+
+    /** Hands bytes to the caller through a temporary file that is gone once the descriptor is open. */
+    private ParcelFileDescriptor readOnly(byte[] data, String what) throws FileNotFoundException {
         try {
-            File out = File.createTempFile("tile", ".png", ctx.getCacheDir());
+            File out = File.createTempFile("provider", ".tmp", getContext().getCacheDir());
             try (FileOutputStream stream = new FileOutputStream(out)) {
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream);
+                stream.write(data);
             }
             ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_ONLY);
-            // The open descriptor keeps the data readable; the name can go now.
             if (!out.delete()) out.deleteOnExit();
             return descriptor;
         } catch (IOException e) {
-            throw new FileNotFoundException(pkg + ": " + e.getMessage());
-        } finally {
-            bitmap.recycle();
+            throw new FileNotFoundException(what + ": " + e.getMessage());
         }
+    }
+
+    private static boolean isLabels(Uri uri) {
+        List<String> segments = uri.getPathSegments();
+        return segments.size() == 1 && LABELS.equals(segments.get(0));
     }
 
     private static ResolveInfo launchEntry(PackageManager pm, String pkg, String category) {
@@ -120,7 +161,7 @@ public class ThemeProvider extends ContentProvider {
 
     @Override
     public int delete(Uri uri, String selection, String[] selectionArgs) {
-        if (isOrder(uri)) return 0;
+        if (isOrder(uri) || isLabels(uri) || tilePackage(uri.getPathSegments()) != null) return 0;
         File dir = Config.dir(getContext());
         if (dir != null && ThemeFiles.isCollection(uri.getPathSegments())) {
             File[] images = new File(dir, ThemeFiles.WALLPAPERS).listFiles((d, name) -> ThemeFiles.collectionImage(name));
