@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.util.List;
 
 /**
  * Lets tools/theme.sh write the theme files into {@link Config#dir} on firmware where the adb shell is
@@ -18,6 +19,7 @@ import java.io.FileNotFoundException;
  *   content write --uri content://com.gathin.tvhome.theme/wallpapers/dusk.jpg < /data/local/tmp/dusk.jpg
  *   content delete --uri content://com.gathin.tvhome.theme/config.json
  *   content delete --uri content://com.gathin.tvhome.theme/wallpapers      (every image in the collection)
+ *   content read --uri content://com.gathin.tvhome.theme/order.txt         (the owner's tile order, read-only)
  */
 public class ThemeProvider extends ContentProvider {
 
@@ -33,6 +35,11 @@ public class ThemeProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        // The owner's tile order (reorder mode, dock edits) is private; a config editor may read it, never write it.
+        if (isOrder(uri)) {
+            if (!"r".equals(mode)) throw new FileNotFoundException(String.valueOf(uri));
+            return ParcelFileDescriptor.open(Order.file(getContext()), ParcelFileDescriptor.MODE_READ_ONLY);
+        }
         File f = file(uri);
         if (mode.contains("w")) {
             return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_WRITE_ONLY
@@ -41,8 +48,14 @@ public class ThemeProvider extends ContentProvider {
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
+    private static boolean isOrder(Uri uri) {
+        List<String> segments = uri.getPathSegments();
+        return segments.size() == 1 && Order.FILE_NAME.equals(segments.get(0));
+    }
+
     @Override
     public int delete(Uri uri, String selection, String[] selectionArgs) {
+        if (isOrder(uri)) return 0;
         File dir = Config.dir(getContext());
         if (dir != null && ThemeFiles.isCollection(uri.getPathSegments())) {
             File[] images = new File(dir, ThemeFiles.WALLPAPERS).listFiles((d, name) -> ThemeFiles.collectionImage(name));
