@@ -127,6 +127,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Back on Home opens ClockActivity (config.xml, back_opens_clock). */
     private boolean backOpensClock;
     private final Runnable showIdleClock = () -> startActivity(new Intent(this, ClockActivity.class));
+    /** Idle time on Home before only the wallpaper shows; 0 is off (theme idle_wallpaper_seconds). */
+    private long idleWallpaperMs;
+    private final Runnable coverWithWallpaper = this::coverWhenIdle;
+    /** The key that brought the tiles back from the wallpaper: its repeats and its release go nowhere. */
+    private int uncoverKey = KeyEvent.KEYCODE_UNKNOWN;
     private String liveTvAction;
     private String liveTvInputId;
     /** The app library is on (config.xml, app_library): only then can the tile menu take an app off Home. */
@@ -500,6 +505,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         liveTvPkg = cfg.liveTvPackage;
         homeIgnoreChannelKeys = cfg.homeIgnoreChannelKeys;
         idleClockMs = cfg.homeIdleClockMinutes * MINUTE_MS;
+        idleWallpaperMs = cfg.idleWallpaperMs;
         backOpensClock = cfg.backOpensClock;
         bootToLiveTv = cfg.bootToLiveTv;
         bootInputId = LaunchActions.inputId(cfg.launchActions.get(cfg.liveTvPackage));
@@ -1343,6 +1349,39 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void restartIdleClock() {
         root.removeCallbacks(showIdleClock);
         if (resumed && idleClockMs > 0) root.postDelayed(showIdleClock, idleClockMs);
+        root.removeCallbacks(coverWithWallpaper);
+        if (resumed && idleWallpaperMs > 0) root.postDelayed(coverWithWallpaper, idleWallpaperMs);
+    }
+
+    /** Not over a menu, a prompt or a reorder: those wait for an answer that a hidden screen cannot show. */
+    private void coverWhenIdle() {
+        if (resumed && !reordering && openPopup == null && cardPrompt == null) wallpaperPlayer.cover();
+    }
+
+    /**
+     * While only the wallpaper shows, any key but volume brings the tiles back. A move, OK or Back does nothing
+     * else, so the press that wakes Home cannot open an app or the clock nobody could see was focused.
+     */
+    private boolean uncoverKey(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (code == uncoverKey) {
+            if (event.getAction() == KeyEvent.ACTION_UP) uncoverKey = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (!wallpaperPlayer.covered() || event.getAction() != KeyEvent.ACTION_DOWN
+                || code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
+                || code == KeyEvent.KEYCODE_VOLUME_MUTE) return false;
+        wallpaperPlayer.uncover(true);
+        restartIdleClock();
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER: case KeyEvent.KEYCODE_BACK:
+                uncoverKey = code;
+                return true;
+            default:
+                return false;
+        }
     }
 
     @Override
@@ -1355,6 +1394,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         RemoteKeys.release(this);
         cancelHoldOk();
         root.removeCallbacks(showIdleClock);
+        root.removeCallbacks(coverWithWallpaper);
+        uncoverKey = KeyEvent.KEYCODE_UNKNOWN;
+        wallpaperPlayer.uncover(false);
         endReorder();   // Home or another app while reordering keeps the order so far
         wallpaperPlayer.stop();
         stopAmbientAnimation();
@@ -1503,6 +1545,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     public boolean dispatchKeyEvent(KeyEvent event) {
         // A real key, not onUserInteraction: that also runs when the firmware starts Live TV over Home at power-on.
         if (event.getAction() == KeyEvent.ACTION_DOWN) HomeKeyService.keyOnHome();
+        if (uncoverKey(event)) return true;
         if (homeIgnoreChannelKeys && RemoteKeys.isChannelKey(event.getKeyCode())) return true;
         // Vendor keys (TCL Netflix button, 4062) never reach the key services, only the focused window, so their
         // "hold:" entries run here too or nowhere. Only while resumed: onPause releases Home's holds, and a DOWN

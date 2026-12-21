@@ -15,7 +15,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.io.File;
@@ -34,7 +33,12 @@ import java.util.concurrent.Executors;
 /** Displays and rotates a theme's local wallpaper images while Home is visible. */
 final class WallpaperPlayer {
     private final FrameLayout root;
-    private final ImageView image;
+    private final WallpaperStage image;
+    /** wallpaper_crossfade_ms: how long a new picture fades in over the last one; 0 swaps at once. */
+    private final long crossfadeMs;
+    /** idle_wallpaper_seconds: the picture again, over all of Home, while Home is idle; null until first used. */
+    private WallpaperStage cover;
+    private boolean covered;
     private final int backgroundColor;
     private final List<File> files;
     private final long interval;
@@ -52,6 +56,7 @@ final class WallpaperPlayer {
         }
     };
     private final Random random = new Random();
+    private static final long COVER_IN_MS = 1200, COVER_OUT_MS = 250;
     private final int width;
     /** config wallpaper_true_color: ARGB_8888 instead of RGB_565. */
     private final Bitmap.Config bitmapConfig;
@@ -81,6 +86,7 @@ final class WallpaperPlayer {
         backgroundColor = config.backgroundColor;
         files = new ArrayList<>(config.wallpapers);
         interval = config.wallpaperIntervalMs();
+        crossfadeMs = config.wallpaperCrossfadeMs;
         bitmapConfig = config.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
         // The dim is painted into the picture (decode), so no full-screen shade layer is drawn on every frame.
         dimColor = config.wallpaperDim > 0 ? (config.wallpaperDim * 255 / 100) << 24 : 0;
@@ -99,9 +105,7 @@ final class WallpaperPlayer {
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         width = metrics.widthPixels;
         height = metrics.heightPixels;
-        image = new ImageView(context);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        image = new WallpaperStage(context);
         names = config.wallpaperCaptions && config.wallpaperEnabled && !files.isEmpty()
                 ? WallpaperCaptions.read(files.get(0).getParentFile()) : Collections.emptyMap();
         caption = names.isEmpty() ? null : makeCaption(context, root);
@@ -159,7 +163,8 @@ final class WallpaperPlayer {
     /** Drops the wallpaper texture when Home is hidden and Android asks the process to free memory. */
     void releaseForMemoryPressure() {
         if (current == null) return;
-        image.setImageDrawable(null);
+        uncover(false);
+        image.clear();
         // The renderer may still have a queued frame that references this hardware bitmap. Drop our references and
         // let Android reclaim its native buffer after rendering releases it instead of recycling it mid-frame.
         current = null;
@@ -301,14 +306,56 @@ final class WallpaperPlayer {
         return key.toString();
     }
 
-    /** Puts a picture on screen and releases the previous one after a frame has drawn the new one. */
+    /** Puts a picture on screen and releases the previous one once the fade has ended and a frame has drawn it. */
     private void show(Bitmap bitmap) {
         Bitmap old = current;
         current = bitmap;
         // The wallpaper covers the whole root; avoid drawing the fallback colour under it.
         root.setBackground(null);
-        image.setImageBitmap(bitmap);
-        if (old != null && old != bitmap) image.postDelayed(old::recycle, 500);
+        boolean onCover = cover != null && cover.getParent() != null;
+        // Under a cover that hides it the change need not fade: one full-screen fade is drawn, not two.
+        image.show(bitmap, onCover && covered && cover.getAlpha() == 1f ? 0 : crossfadeMs);
+        if (onCover) cover.show(bitmap, crossfadeMs);
+        if (old != null && old != bitmap) root.postDelayed(old::recycle, crossfadeMs + 500);
+    }
+
+    /** Whether Home shows only the picture (cover). */
+    boolean covered() {
+        return covered;
+    }
+
+    /** Fades the picture in over all of Home's tiles and text; the rotation goes on underneath and on it. */
+    void cover() {
+        if (covered || closed || current == null) return;
+        covered = true;
+        if (cover == null) cover = new WallpaperStage(root.getContext());
+        cover.animate().cancel();
+        if (cover.getParent() == null) {
+            root.addView(cover, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            cover.setAlpha(0f);
+        } else {
+            cover.bringToFront();   // over anything added to Home since
+        }
+        cover.show(current, 0);
+        cover.animate().alpha(1f).setDuration(COVER_IN_MS).start();
+    }
+
+    /** Brings Home's tiles and text back, faded (a key) or at once (Home leaves the screen). */
+    void uncover(boolean fade) {
+        if (cover == null || cover.getParent() == null) return;
+        covered = false;
+        cover.animate().cancel();
+        if (!fade) {
+            removeCover();
+            return;
+        }
+        cover.animate().alpha(0f).setDuration(COVER_OUT_MS).withEndAction(this::removeCover).start();
+    }
+
+    private void removeCover() {
+        root.removeView(cover);
+        cover.clear();
     }
 
     private Bitmap decode(File file) {

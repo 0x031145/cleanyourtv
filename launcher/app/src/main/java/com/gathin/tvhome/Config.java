@@ -303,6 +303,17 @@ final class Config {
     /** A theme's wallpaper_rotation_seconds: rotate the collection this often; 0 leaves it to the minutes. */
     int wallpaperRotationSeconds;
 
+    /** A theme's wallpaper_crossfade_ms: a new picture fades in over the last one this long; 0 swaps at once. */
+    int wallpaperCrossfadeMs;
+
+    /** A theme's idle_wallpaper_seconds: Home untouched this long shows only the wallpaper; 0 is off. */
+    long idleWallpaperMs;
+
+    /** idle_wallpaper_seconds as milliseconds, 5 seconds at the least; 0 stays off. */
+    static long idleWallpaperMs(int seconds) {
+        return seconds > 0 ? Math.max(MIN_ROTATION_SECONDS, seconds) * 1_000L : 0;
+    }
+
     /** Shortest rotation: a crossfade and a decode have to fit in between. */
     static final int MIN_ROTATION_SECONDS = 5;
 
@@ -803,6 +814,11 @@ final class Config {
         config.showNames = showNames;
         config.dockOffsetDp = dockOffset;
         config.wallpaperRotationSeconds = rotationSeconds;
+        if (json != null) {
+            // Under MIN_ROTATION_SECONDS, so a fade always ends before the next picture is due.
+            config.wallpaperCrossfadeMs = integer(json, "wallpaper_crossfade_ms", 0, 0, 3000);
+            config.idleWallpaperMs = idleWallpaperMs(integer(json, "idle_wallpaper_seconds", 0, 0, 3600));
+        }
         return config;
     }
 
