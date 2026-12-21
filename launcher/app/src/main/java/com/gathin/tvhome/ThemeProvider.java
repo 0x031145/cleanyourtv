@@ -2,13 +2,23 @@ package com.gathin.tvhome;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Lets tools/theme.sh write the theme files into {@link Config#dir} on firmware where the adb shell is
@@ -20,8 +30,14 @@ import java.util.List;
  *   content delete --uri content://com.gathin.tvhome.theme/config.json
  *   content delete --uri content://com.gathin.tvhome.theme/wallpapers      (every image in the collection)
  *   content read --uri content://com.gathin.tvhome.theme/order.txt         (the owner's tile order, read-only)
+ *   content read --uri content://com.gathin.tvhome.theme/tile/com.netflix.ninja.png   (that app's tile, 320x180)
  */
 public class ThemeProvider extends ContentProvider {
+
+    static final String TILE_DIR = "tile";
+    static final String TILE_SUFFIX = ".png";
+    private static final int TILE_WIDTH = 320, TILE_HEIGHT = 180;
+    private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+");
 
     private File file(Uri uri) throws FileNotFoundException {
         String path = ThemeFiles.path(uri.getPathSegments());
@@ -40,12 +56,61 @@ public class ThemeProvider extends ContentProvider {
             if (!"r".equals(mode)) throw new FileNotFoundException(String.valueOf(uri));
             return ParcelFileDescriptor.open(Order.file(getContext()), ParcelFileDescriptor.MODE_READ_ONLY);
         }
+        // A tile's artwork for a config editor; drawn off screen, nothing shows on the TV.
+        String tilePkg = tilePackage(uri.getPathSegments());
+        if (tilePkg != null) {
+            if (!"r".equals(mode)) throw new FileNotFoundException(String.valueOf(uri));
+            return tile(tilePkg);
+        }
         File f = file(uri);
         if (mode.contains("w")) {
             return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_WRITE_ONLY
                     | ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE);
         }
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    /** tile/&lt;package&gt;.png: the package name, or null when the uri is not a tile request. */
+    static String tilePackage(List<String> segments) {
+        if (segments.size() != 2 || !TILE_DIR.equals(segments.get(0))) return null;
+        String name = segments.get(1);
+        if (!name.endsWith(TILE_SUFFIX)) return null;
+        String pkg = name.substring(0, name.length() - TILE_SUFFIX.length());
+        return PACKAGE.matcher(pkg).matches() ? pkg : null;
+    }
+
+    /** The banner Home draws for the app (or its icon on a dark tile), as a 320x180 PNG in a temporary file. */
+    private ParcelFileDescriptor tile(String pkg) throws FileNotFoundException {
+        Context ctx = getContext();
+        PackageManager pm = ctx.getPackageManager();
+        ResolveInfo ri = launchEntry(pm, pkg, Intent.CATEGORY_LEANBACK_LAUNCHER);
+        if (ri == null) ri = launchEntry(pm, pkg, Intent.CATEGORY_LAUNCHER);
+        if (ri == null) throw new FileNotFoundException(pkg);
+        Drawable banner = AppAdapter.loadBanner(ctx, pm, ri);
+        if (banner == null) banner = AppAdapter.iconBanner(ctx, ri.loadIcon(pm));
+        Bitmap bitmap = Bitmap.createBitmap(TILE_WIDTH, TILE_HEIGHT, Bitmap.Config.ARGB_8888);
+        banner.setBounds(0, 0, TILE_WIDTH, TILE_HEIGHT);
+        banner.draw(new Canvas(bitmap));
+        try {
+            File out = File.createTempFile("tile", ".png", ctx.getCacheDir());
+            try (FileOutputStream stream = new FileOutputStream(out)) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream);
+            }
+            ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_ONLY);
+            // The open descriptor keeps the data readable; the name can go now.
+            if (!out.delete()) out.deleteOnExit();
+            return descriptor;
+        } catch (IOException e) {
+            throw new FileNotFoundException(pkg + ": " + e.getMessage());
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static ResolveInfo launchEntry(PackageManager pm, String pkg, String category) {
+        List<ResolveInfo> found = pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(category).setPackage(pkg), 0);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     private static boolean isOrder(Uri uri) {
