@@ -293,6 +293,11 @@ final class Config {
     /** Where the tiles below the dock go, cell by cell (config.xml, grid_layout; see GridLayout); empty keeps the usual grid. */
     List<String> gridLayout = Collections.emptyList();
 
+    /** The focused dock app's name under its tile, as in the grid; the band grows to hold it (config.xml, dock_names). */
+    boolean dockNames;
+    /** Names under tiles at all (config.xml, show_names); false hides them in the dock and the grid. */
+    boolean showNames = true;
+
     /** grid_layout applies: it is set, and the dock is its own row above a grid (dock_row, not single_row). */
     boolean gridLayoutOn() {
         return dockRow && !singleRow && !gridLayout.isEmpty();
@@ -518,6 +523,8 @@ final class Config {
         boolean showLibraryPill = res.getBoolean(R.bool.show_library_pill);
         int wifiLabelWidth = res.getInteger(R.integer.wifi_label_width);
         boolean alwaysShowNames = res.getBoolean(R.bool.always_show_names);
+        boolean dockNames = res.getBoolean(R.bool.dock_names);
+        boolean showNames = res.getBoolean(R.bool.show_names);
         boolean wallpaperTrueColor = res.getBoolean(R.bool.wallpaper_true_color);
         boolean focusOvershoot = res.getBoolean(R.bool.focus_overshoot);
         boolean wallpaperCaptions = res.getBoolean(R.bool.wallpaper_captions);
@@ -640,6 +647,8 @@ final class Config {
             showLibraryPill = bool(json, "show_library_pill", showLibraryPill);
             wifiLabelWidth = integer(json, "wifi_label_width", wifiLabelWidth, 0, 300);
             alwaysShowNames = bool(json, "always_show_names", alwaysShowNames);
+            dockNames = bool(json, "dock_names", dockNames);
+            showNames = bool(json, "show_names", showNames);
             wallpaperTrueColor = bool(json, "wallpaper_true_color", wallpaperTrueColor);
             focusOvershoot = bool(json, "focus_overshoot", focusOvershoot);
             wallpaperCaptions = bool(json, "wallpaper_captions", wallpaperCaptions);
@@ -769,6 +778,8 @@ final class Config {
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap,
                 settingsKeyClearTask, powerMenuViaSettings, settingsButtonPanel);
         config.gridLayout = Collections.unmodifiableList(gridLayout);
+        config.dockNames = dockNames;
+        config.showNames = showNames;
         return config;
     }
 

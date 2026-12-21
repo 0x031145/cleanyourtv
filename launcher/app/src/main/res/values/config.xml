@@ -424,6 +424,12 @@
     <!-- Names under every tile, not only the focused one: unfocused names stay dimmed, the focused one is full white.
          With dock_row the band grows down to hold the dock's names too. -->
     <bool name="always_show_names">false</bool>
+    <!-- The focused dock app's name under its tile, small, as in the grid (only the focused one, unlike
+         always_show_names). With dock_row the band grows down to hold it. Pairs with dock_title false. -->
+    <bool name="dock_names">false</bool>
+    <!-- Names under tiles at all. false hides them everywhere, the focused tile's included, and wins over
+         always_show_names and dock_names. -->
+    <bool name="show_names">true</bool>
     <!-- Wallpapers decode as RGB_565 (2 bytes a pixel, 4 MB at 1080p), which bands dark gradients such as a night
          sky, most of all under wallpaper_dim. true decodes them in 32-bit colour: 8 MB, for TVs with 2 GB or more. -->
     <bool name="wallpaper_true_color">false</bool>
