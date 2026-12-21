@@ -306,6 +306,9 @@ final class Config {
     /** A theme's wallpaper_crossfade_ms: a new picture fades in over the last one this long; 0 swaps at once. */
     int wallpaperCrossfadeMs;
 
+    /** A theme's wallpaper_up_presses: this many Up presses in a row that move nothing show only the wallpaper. */
+    int wallpaperUpPresses;
+
     /** A theme's idle_wallpaper_clock: the clock stays on screen while Home shows only the wallpaper. */
     boolean idleWallpaperClock;
 
@@ -825,6 +828,7 @@ final class Config {
             config.wallpaperCrossfadeMs = integer(json, "wallpaper_crossfade_ms", 0, 0, 3000);
             config.idleWallpaperMs = idleWallpaperMs(integer(json, "idle_wallpaper_seconds", 0, 0, 3600));
             config.idleWallpaperClock = bool(json, "idle_wallpaper_clock", false);
+            config.wallpaperUpPresses = integer(json, "wallpaper_up_presses", 0, 0, 9);
             config.headerScrim = integer(json, "header_scrim", 0, 0, 90);
         }
         return config;

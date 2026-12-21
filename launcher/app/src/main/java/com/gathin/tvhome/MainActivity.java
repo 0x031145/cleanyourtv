@@ -130,6 +130,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Idle time on Home before only the wallpaper shows; 0 is off (theme idle_wallpaper_seconds). */
     private long idleWallpaperMs;
     private final Runnable coverWithWallpaper = this::coverWhenIdle;
+    /** wallpaper_up_presses: how many Up presses that move nothing show only the wallpaper; 0 is off. */
+    private int upPressesForWallpaper;
+    private int upPressesAtTop;
+    /** The focus an Up press started from, compared once the press has been handled. */
+    private View upFrom;
+    private final Runnable checkUpAtTop = this::checkUpAtTop;
     /** header_scrim's height: the header and a little below, so the fade ends before the dock. */
     private static final int HEADER_SCRIM_DP = 210;
     /** The key that brought the tiles back from the wallpaper: its repeats and its release go nowhere. */
@@ -508,6 +514,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         homeIgnoreChannelKeys = cfg.homeIgnoreChannelKeys;
         idleClockMs = cfg.homeIdleClockMinutes * MINUTE_MS;
         idleWallpaperMs = cfg.idleWallpaperMs;
+        upPressesForWallpaper = cfg.wallpaperUpPresses;
         backOpensClock = cfg.backOpensClock;
         bootToLiveTv = cfg.bootToLiveTv;
         bootInputId = LaunchActions.inputId(cfg.launchActions.get(cfg.liveTvPackage));
@@ -582,7 +589,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             root.addView(headerScrim(cfg.headerScrim), root.indexOfChild(findViewById(R.id.sky)));
             shadeHeaderTexts();
         }
-        if (cfg.idleWallpaperClock && idleWallpaperMs > 0) {
+        if (cfg.idleWallpaperClock && (idleWallpaperMs > 0 || upPressesForWallpaper > 0)) {
             View clockCopy = new ViewMirror(this, findViewById(R.id.clock));
             View ampmCopy = new ViewMirror(this, findViewById(R.id.ampm));
             wallpaperPlayer.keepOnCover(cfg.headerScrim > 0
@@ -1391,6 +1398,30 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ((ViewGroup) clockBlock).setClipChildren(false);
     }
 
+    /** wallpaper_up_presses: a fresh Up press is checked once handled; any other key starts the count again. */
+    private void countUpAtTop(KeyEvent event) {
+        if (upPressesForWallpaper <= 0 || event.getAction() != KeyEvent.ACTION_DOWN) return;
+        if (event.getKeyCode() != KeyEvent.KEYCODE_DPAD_UP) {
+            upPressesAtTop = 0;
+            return;
+        }
+        if (event.getRepeatCount() > 0) return;   // a held Up never counts
+        upFrom = getCurrentFocus();
+        root.removeCallbacks(checkUpAtTop);
+        root.post(checkUpAtTop);
+    }
+
+    /** The Up just handled left the focus where it was: one more press with nowhere to go. */
+    private void checkUpAtTop() {
+        if (upFrom == null || getCurrentFocus() != upFrom) {
+            upPressesAtTop = 0;
+            return;
+        }
+        if (++upPressesAtTop < upPressesForWallpaper) return;
+        upPressesAtTop = 0;
+        coverWhenIdle();
+    }
+
     /** Not over a menu, a prompt or a reorder: those wait for an answer that a hidden screen cannot show. */
     private void coverWhenIdle() {
         if (resumed && !reordering && openPopup == null && cardPrompt == null) wallpaperPlayer.cover();
@@ -1434,6 +1465,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         root.removeCallbacks(showIdleClock);
         root.removeCallbacks(coverWithWallpaper);
         uncoverKey = KeyEvent.KEYCODE_UNKNOWN;
+        upPressesAtTop = 0;
+        root.removeCallbacks(checkUpAtTop);
         wallpaperPlayer.uncover(false);
         endReorder();   // Home or another app while reordering keeps the order so far
         wallpaperPlayer.stop();
@@ -1584,6 +1617,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // A real key, not onUserInteraction: that also runs when the firmware starts Live TV over Home at power-on.
         if (event.getAction() == KeyEvent.ACTION_DOWN) HomeKeyService.keyOnHome();
         if (uncoverKey(event)) return true;
+        countUpAtTop(event);
         if (homeIgnoreChannelKeys && RemoteKeys.isChannelKey(event.getKeyCode())) return true;
         // Vendor keys (TCL Netflix button, 4062) never reach the key services, only the focused window, so their
         // "hold:" entries run here too or nowhere. Only while resumed: onPause releases Home's holds, and a DOWN
