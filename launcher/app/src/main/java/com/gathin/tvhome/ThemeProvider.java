@@ -12,6 +12,7 @@ import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -89,7 +90,10 @@ public class ThemeProvider extends ContentProvider {
         return PACKAGE.matcher(pkg).matches() ? pkg : null;
     }
 
-    /** The banner Home draws for the app (or its icon on a dark tile), as a 320x180 PNG in a temporary file. */
+    /**
+     * The app's banner, or its icon on a dark tile when it has none, as a 320x180 PNG in a temporary file. Home's
+     * own choices (app_banners, icon_tiles, uniform_tiles) are not applied: the editor shows the app, not the theme.
+     */
     private ParcelFileDescriptor tile(String pkg) throws FileNotFoundException {
         Context ctx = getContext();
         PackageManager pm = ctx.getPackageManager();
@@ -99,11 +103,17 @@ public class ThemeProvider extends ContentProvider {
         Drawable banner = AppAdapter.loadBanner(ctx, pm, ri);
         if (banner == null) banner = AppAdapter.iconBanner(ctx, ri.loadIcon(pm));
         Bitmap bitmap = Bitmap.createBitmap(TILE_WIDTH, TILE_HEIGHT, Bitmap.Config.ARGB_8888);
-        banner.setBounds(0, 0, TILE_WIDTH, TILE_HEIGHT);
-        banner.draw(new Canvas(bitmap));
         ByteArrayOutputStream png = new ByteArrayOutputStream();
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
-        bitmap.recycle();
+        try {
+            banner.setBounds(0, 0, TILE_WIDTH, TILE_HEIGHT);
+            banner.draw(new Canvas(bitmap));
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
+        } catch (RuntimeException e) {
+            // Another app's drawable can throw while drawing; the caller gets "no tile", not a crash.
+            throw new FileNotFoundException(pkg + ": " + e);
+        } finally {
+            bitmap.recycle();
+        }
         return readOnly(png.toByteArray(), pkg);
     }
 
@@ -130,16 +140,18 @@ public class ThemeProvider extends ContentProvider {
 
     /** Hands bytes to the caller through a temporary file that is gone once the descriptor is open. */
     private ParcelFileDescriptor readOnly(byte[] data, String what) throws FileNotFoundException {
+        File out = null;
         try {
-            File out = File.createTempFile("provider", ".tmp", getContext().getCacheDir());
+            out = File.createTempFile("provider", ".tmp", getContext().getCacheDir());
             try (FileOutputStream stream = new FileOutputStream(out)) {
                 stream.write(data);
             }
-            ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_ONLY);
-            if (!out.delete()) out.deleteOnExit();
-            return descriptor;
+            return ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (IOException e) {
             throw new FileNotFoundException(what + ": " + e.getMessage());
+        } finally {
+            // The open descriptor keeps the data readable; the name is never needed again, even after a failure.
+            if (out != null && !out.delete()) Log.w("TvHome.Theme", "Could not delete " + out.getName());
         }
     }
 

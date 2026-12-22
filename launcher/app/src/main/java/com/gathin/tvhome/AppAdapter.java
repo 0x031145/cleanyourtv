@@ -754,6 +754,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
      * (item_app.xml: at the bottom, 13sp, one line). Views are recycled between the two, so both are set.
      */
     private static void styleLabel(Holder h, boolean textCell) {
+        int style = textCell ? 1 : 0;
+        if (h.labelStyle == style) return;
+        h.labelStyle = style;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) h.label.getLayoutParams();
         int gravity = textCell ? android.view.Gravity.CENTER : android.view.Gravity.BOTTOM;
         if (lp.gravity != gravity) {
@@ -1052,6 +1055,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         final boolean overshoot;
         /** A dock tile: it grows in place without advanced_effects' lift, which reads as off-centre in the band (#2135). */
         boolean inDock;
+        /** styleLabel's last choice: -1 none yet, 0 a tile's name, 1 a text cell; the views are only restyled on a change. */
+        int labelStyle = -1;
 
         Holder(View v, TileListener listener, boolean animations, boolean advancedEffects,
                boolean reducedMotion, float restNameAlpha, boolean overshoot) {

@@ -19,15 +19,19 @@ final class GridHeadingDecoration extends RecyclerView.ItemDecoration {
     private final AppAdapter adapter;
     private final int columns;
     private final int room;
+    /** rtl_app_grid: a row starts on the right, so its title is drawn from the right edge of that cell. */
+    private final boolean rtl;
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    GridHeadingDecoration(Context ctx, AppAdapter adapter, int columns, float density) {
+    GridHeadingDecoration(Context ctx, AppAdapter adapter, int columns, float density, boolean rtl) {
         this.adapter = adapter;
+        this.rtl = rtl;
         this.columns = columns;
         this.room = Math.round(52 * density);
         text.setColor(0xCCFFFFFF);
         text.setTextSize(24 * density);
         text.setLetterSpacing(0.04f);
+        text.setTextAlign(rtl ? Paint.Align.RIGHT : Paint.Align.LEFT);
         try {
             text.setTypeface(ctx.getResources().getFont(R.font.outfit_medium));
         } catch (Resources.NotFoundException e) {
@@ -57,7 +61,8 @@ final class GridHeadingDecoration extends RecyclerView.ItemDecoration {
             String title = headingAt(position);
             if (title == null) continue;
             View card = child.findViewById(R.id.card);
-            float x = child.getLeft() + child.getTranslationX() + (card != null ? card.getLeft() : 0);
+            float edge = card == null ? (rtl ? child.getWidth() : 0) : rtl ? card.getRight() : card.getLeft();
+            float x = child.getLeft() + child.getTranslationX() + edge;
             float y = child.getTop() + child.getTranslationY() - room * 0.32f;
             text.setAlpha(Math.round(0xCC * child.getAlpha()));
             c.drawText(title, x, y, text);

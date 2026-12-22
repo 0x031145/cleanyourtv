@@ -139,7 +139,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** header_scrim's height: the header and a little below, so the fade ends before the dock. */
     private static final int HEADER_SCRIM_DP = 210;
     /** The key that brought the tiles back from the wallpaper: its repeats and its release go nowhere. */
-    private int uncoverKey = KeyEvent.KEYCODE_UNKNOWN;
+    /** No key to swallow: -1, as KEYCODE_UNKNOWN (0) is what unmapped vendor buttons send. */
+    private static final int NO_KEY = -1;
+    private int uncoverKey = NO_KEY;
     private String liveTvAction;
     private String liveTvInputId;
     /** The app library is on (config.xml, app_library): only then can the tile menu take an app off Home. */
@@ -696,7 +698,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (dockRow && getPosition(child) < COLUMNS) return false;
                 // From the top of the row's decoration, so a grid_layout title above the row scrolls in with it.
                 int top = child.getTop() + rect.top - getTopDecorationHeight(child);
-                int bottom = top + rect.height();
+                int bottom = child.getTop() + rect.bottom;
                 // A row already fully on screen stays put, even inside the bottom padding (the last row
                 // rows_below_dock leaves visible ends there; nudging it up was the bug). A row that has to scroll
                 // in still stops at the padding line, clear of the screen edge, as before.
@@ -737,7 +739,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     AnimationUtils.loadAnimation(this, R.anim.tile_enter), 0.06f));
         }
         adapter = new AppAdapter(this, this, COLUMNS, cfg);
-        if (cfg.gridLayoutOn()) grid.addItemDecoration(new GridHeadingDecoration(this, adapter, COLUMNS, density));
+        if (cfg.gridLayoutOn()) grid.addItemDecoration(new GridHeadingDecoration(this, adapter, COLUMNS, density, rtlAppGrid));
         dockApps = cfg.dockApps;
         // grid_layout keeps free dock slots empty (AppAdapter.reload), so a reorder saves the dock the same way as
         // with fill_dock false, and the reload after it brings the layout back.
@@ -1411,9 +1413,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         root.post(checkUpAtTop);
     }
 
-    /** The Up just handled left the focus where it was: one more press with nowhere to go. */
+    /**
+     * The Up just handled left the focus where it was: one more press with nowhere to go. A grid that is still
+     * scrolling or laying out may yet move the focus (grid_layout skipping gap rows), so that never counts.
+     */
     private void checkUpAtTop() {
-        if (upFrom == null || getCurrentFocus() != upFrom) {
+        View from = upFrom;
+        upFrom = null;
+        if (from == null || getCurrentFocus() != from || pendingFocusScroll != null
+                || grid.getScrollState() != RecyclerView.SCROLL_STATE_IDLE || grid.isLayoutRequested()) {
             upPressesAtTop = 0;
             return;
         }
@@ -1434,8 +1442,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean uncoverKey(KeyEvent event) {
         int code = event.getKeyCode();
         if (code == uncoverKey) {
-            if (event.getAction() == KeyEvent.ACTION_UP) uncoverKey = KeyEvent.KEYCODE_UNKNOWN;
-            return true;
+            // Only the rest of the waking press is swallowed; a fresh press means its UP went elsewhere.
+            boolean fresh = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
+            if (fresh || event.getAction() == KeyEvent.ACTION_UP) uncoverKey = NO_KEY;
+            if (!fresh) return true;
         }
         if (!wallpaperPlayer.covered() || event.getAction() != KeyEvent.ACTION_DOWN
                 || code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
@@ -1444,12 +1454,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         restartIdleClock();
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_NUMPAD_ENTER: case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_ESCAPE:
                 uncoverKey = code;
                 return true;
             default:
-                return false;
+                if (!isOkKey(code)) return false;
+                uncoverKey = code;
+                return true;
         }
     }
 
@@ -1464,7 +1475,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         cancelHoldOk();
         root.removeCallbacks(showIdleClock);
         root.removeCallbacks(coverWithWallpaper);
-        uncoverKey = KeyEvent.KEYCODE_UNKNOWN;
+        uncoverKey = NO_KEY;
         upPressesAtTop = 0;
         root.removeCallbacks(checkUpAtTop);
         wallpaperPlayer.uncover(false);

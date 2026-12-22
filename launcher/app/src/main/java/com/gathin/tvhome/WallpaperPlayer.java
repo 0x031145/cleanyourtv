@@ -58,7 +58,10 @@ final class WallpaperPlayer {
         }
     };
     private final Random random = new Random();
-    private static final long COVER_IN_MS = 1200, COVER_OUT_MS = 250;
+    /** How long the cover takes to come and go: calmer with reduced_motion, at once without animations. */
+    private final long coverInMs, coverOutMs;
+    /** A dropped picture is recycled this much later: a frame already queued may still draw it. */
+    private static final long RECYCLE_DELAY_MS = 500;
     private final int width;
     /** config wallpaper_true_color: ARGB_8888 instead of RGB_565. */
     private final Bitmap.Config bitmapConfig;
@@ -88,7 +91,9 @@ final class WallpaperPlayer {
         backgroundColor = config.backgroundColor;
         files = new ArrayList<>(config.wallpapers);
         interval = config.wallpaperIntervalMs();
-        crossfadeMs = config.wallpaperCrossfadeMs;
+        crossfadeMs = config.animations ? config.wallpaperCrossfadeMs : 0;
+        coverInMs = !config.animations ? 0 : config.reducedMotion ? 200 : 1200;
+        coverOutMs = !config.animations ? 0 : config.reducedMotion ? 100 : 250;
         bitmapConfig = config.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
         // The dim is painted into the picture (decode), so no full-screen shade layer is drawn on every frame.
         dimColor = config.wallpaperDim > 0 ? (config.wallpaperDim * 255 / 100) << 24 : 0;
@@ -107,7 +112,7 @@ final class WallpaperPlayer {
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         width = metrics.widthPixels;
         height = metrics.heightPixels;
-        image = new WallpaperStage(context);
+        image = new WallpaperStage(context, this::dropped);
         names = config.wallpaperCaptions && config.wallpaperEnabled && !files.isEmpty()
                 ? WallpaperCaptions.read(files.get(0).getParentFile()) : Collections.emptyMap();
         caption = names.isEmpty() ? null : makeCaption(context, root);
@@ -225,6 +230,12 @@ final class WallpaperPlayer {
                 show(bitmap);
                 displayed = next.getName();
                 showCaption(true);
+                // The next change is due an interval after this one, not after the tick that asked for it: with
+                // the decode in between, the tick would come early and skip a turn.
+                if (interval > 0 && interval < 60_000L) {
+                    ticker.removeCallbacks(tick);
+                    ticker.postDelayed(tick, interval);
+                }
                 long now = System.currentTimeMillis();
                 if ((!displayed.equals(previous) || changed == 0) && WallpaperRotation.clockSet(now)) {
                     preferences.edit().putString("image", displayed).putLong("changed", now).apply();
@@ -317,11 +328,24 @@ final class WallpaperPlayer {
         current = bitmap;
         // The wallpaper covers the whole root; avoid drawing the fallback colour under it.
         root.setBackground(null);
-        boolean onCover = cover != null && cover.getParent() != null;
+        boolean coverShown = cover != null && cover.getVisibility() == View.VISIBLE;
         // Under a cover that hides it the change need not fade: one full-screen fade is drawn, not two.
-        image.show(bitmap, onCover && covered && cover.getAlpha() == 1f ? 0 : crossfadeMs);
-        if (onCover) cover.show(bitmap, crossfadeMs);
-        if (old != null && old != bitmap) root.postDelayed(old::recycle, crossfadeMs + 500);
+        image.show(bitmap, coverShown && covered && cover.getAlpha() == 1f ? 0 : crossfadeMs);
+        if (coverShown) cover.show(bitmap, crossfadeMs);
+        // The stages hand the old picture to dropped() once no fade draws it any more.
+    }
+
+    /**
+     * A stage stopped drawing a picture. It is recycled a little later if nothing shows it by then; while Home is
+     * hidden (releaseForMemoryPressure) or gone, Android reclaims it instead, as a queued frame may still use it.
+     */
+    private void dropped(Bitmap bitmap) {
+        root.postDelayed(() -> {
+            if (active && !closed && bitmap != current && !image.holds(bitmap)
+                    && (cover == null || !cover.holds(bitmap))) {
+                bitmap.recycle();
+            }
+        }, RECYCLE_DELAY_MS);
     }
 
     /** Views to keep on screen over the cover, in drawing order; set before the first cover(). */
@@ -339,35 +363,42 @@ final class WallpaperPlayer {
         if (covered || closed || current == null) return;
         covered = true;
         if (cover == null) {
-            cover = new WallpaperStage(root.getContext());
+            cover = new WallpaperStage(root.getContext(), this::dropped);
             for (View view : onCover) cover.addView(view);
-        }
-        cover.animate().cancel();
-        if (cover.getParent() == null) {
+            cover.setAlpha(0f);
             root.addView(cover, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        cover.animate().cancel();
+        // Over anything added to Home since; moving it lays Home out again, so only when something is above it.
+        if (root.getChildAt(root.getChildCount() - 1) != cover) cover.bringToFront();
+        if (cover.getVisibility() != View.VISIBLE) {
             cover.setAlpha(0f);
-        } else {
-            cover.bringToFront();   // over anything added to Home since
+            cover.setVisibility(View.VISIBLE);
         }
         cover.show(current, 0);
-        cover.animate().alpha(1f).setDuration(COVER_IN_MS).start();
+        // Once the cover is opaque, the wallpaper under it need not be drawn: one full-screen picture less per frame.
+        cover.animate().alpha(1f).setDuration(coverInMs).withEndAction(() -> {
+            if (covered) image.setVisibility(View.INVISIBLE);
+        }).start();
     }
 
     /** Brings Home's tiles and text back, faded (a key) or at once (Home leaves the screen). */
     void uncover(boolean fade) {
-        if (cover == null || cover.getParent() == null) return;
+        if (cover == null || cover.getVisibility() != View.VISIBLE) return;
         covered = false;
+        image.setVisibility(View.VISIBLE);
         cover.animate().cancel();
         if (!fade) {
-            removeCover();
+            hideCover();
             return;
         }
-        cover.animate().alpha(0f).setDuration(COVER_OUT_MS).withEndAction(this::removeCover).start();
+        cover.animate().alpha(0f).setDuration(coverOutMs).withEndAction(this::hideCover).start();
     }
 
-    private void removeCover() {
-        root.removeView(cover);
+    /** Kept in place but not drawn, so the next cover needs no layout pass; its pictures are let go. */
+    private void hideCover() {
+        cover.setVisibility(View.INVISIBLE);
         cover.clear();
     }
 
