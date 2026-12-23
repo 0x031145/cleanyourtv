@@ -58,6 +58,8 @@ final class WallpaperPlayer {
         }
     };
     private final Random random = new Random();
+    /** shuffle_all: the seed of the round in progress, kept in the rotation's preferences. */
+    private static final String ROUND_SEED = "round_seed";
     /** How long the cover takes to come and go: calmer with reduced_motion, at once without animations. */
     private final long coverInMs, coverOutMs;
     /** A dropped picture is recycled this much later: a frame already queued may still draw it. */
@@ -132,7 +134,7 @@ final class WallpaperPlayer {
         String previous = preferences.getString("image", "");
         List<File> playable = playable();
         File first = WallpaperRotation.find(playable, previous);
-        if (first == null) first = WallpaperRotation.pick(playable, previous, order, random);
+        if (first == null) first = pickNext(playable, previous);
         while (first != null) {
             Bitmap bitmap = decode(first);
             if (bitmap != null) {
@@ -149,8 +151,21 @@ final class WallpaperPlayer {
             }
             files.remove(first);   // unreadable or over 4K: try another, or keep the plain colour
             playable = playable();
-            first = WallpaperRotation.pick(playable, previous, order, random);
+            first = pickNext(playable, previous);
         }
+    }
+
+    /** The next picture for wallpaper_order; shuffle_all keeps its round's seed with the last picture shown. */
+    private File pickNext(List<File> playable, String previous) {
+        if (!WallpaperRotation.ORDER_SHUFFLE_ALL.equals(order)) {
+            return WallpaperRotation.pick(playable, previous, order, random);
+        }
+        long seed = preferences.getLong(ROUND_SEED, 0);
+        File next = seed == 0 ? null : WallpaperRotation.nextInRound(playable, previous, seed);
+        if (next != null) return next;
+        seed = random.nextLong() | 1;   // 0 means "no round yet"
+        preferences.edit().putLong(ROUND_SEED, seed).apply();
+        return WallpaperRotation.firstOfRound(playable, previous, seed);
     }
 
     void start() {
@@ -208,7 +223,7 @@ final class WallpaperPlayer {
         File selected = WallpaperRotation.find(playable, previous);
         long changed = preferences.getLong("changed", 0);
         if (selected == null || WallpaperRotation.due(changed, System.currentTimeMillis(), interval)) {
-            selected = WallpaperRotation.pick(playable, previous, order, random);
+            selected = pickNext(playable, previous);
         }
         if (selected == null || selected.getName().equals(displayed)) return;
         File next = selected;

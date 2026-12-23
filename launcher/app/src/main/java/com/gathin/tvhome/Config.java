@@ -309,6 +309,9 @@ final class Config {
     /** A theme's wallpaper_up_presses: this many Up presses in a row that move nothing show only the wallpaper. */
     int wallpaperUpPresses;
 
+    /** A theme's wallpaper_limit: how many pictures of wallpapers/ the collection holds, in filename order. */
+    int wallpaperLimit = WallpaperRotation.DEFAULT_LIMIT;
+
     /** A theme's idle_wallpaper_clock: the clock stays on screen while Home shows only the wallpaper. */
     boolean idleWallpaperClock;
 
@@ -781,16 +784,18 @@ final class Config {
                 : string(json, "wallpaper_order", WallpaperRotation.ORDER_SHUFFLE);
         // An unknown order must not silently change how an existing collection rotates.
         if (!WallpaperRotation.validOrder(wallpaperOrder)) wallpaperOrder = WallpaperRotation.ORDER_SHUFFLE;
+        int wallpaperLimit = json == null ? WallpaperRotation.DEFAULT_LIMIT : integer(json, "wallpaper_limit",
+                WallpaperRotation.DEFAULT_LIMIT, 1, WallpaperRotation.MAX_LIMIT);
         List<File> wallpapers = new ArrayList<>();
         if ((rotationMinutes > 0 || rotationSeconds > 0) && dir != null && wallpaperEnabled) {
-            wallpapers.addAll(WallpaperRotation.images(new File(dir, "wallpapers")));
+            wallpapers.addAll(WallpaperRotation.images(new File(dir, "wallpapers"), wallpaperLimit));
         }
         if (wallpapers.isEmpty() && wallpaper != null) wallpapers.add(wallpaper);
         // An on-TV wallpaper pick overrides the theme: a filename from the wallpapers/
         // collection, or "none". Unset means the theme decides (off by default).
         String wallpaperChoice = choices.getString(WALLPAPER_CHOICE_KEY, null);
         List<File> chosen = WallpaperRotation.chosen(dir == null ? Collections.emptyList()
-                : WallpaperRotation.images(new File(dir, "wallpapers")), wallpaper, wallpaperChoice);
+                : WallpaperRotation.images(new File(dir, "wallpapers"), wallpaperLimit), wallpaper, wallpaperChoice);
         if (chosen != null) {
             wallpapers.clear();
             wallpapers.addAll(chosen);
@@ -831,6 +836,7 @@ final class Config {
             config.wallpaperUpPresses = integer(json, "wallpaper_up_presses", 0, 0, 9);
             config.headerScrim = integer(json, "header_scrim", 0, 0, 90);
         }
+        config.wallpaperLimit = wallpaperLimit;
         return config;
     }
 

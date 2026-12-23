@@ -178,7 +178,8 @@ A new key needs one there in the same pull request.
 | `wallpaper_up_presses` | 0 to 9 | This many Up presses in a row that leave the focus where it is (nowhere further up) fade Home out under the wallpaper, as `idle_wallpaper_seconds` does; a held Up never counts and any other key starts the count again. Any key but volume brings Home back. 0 or missing is off |
 | `idle_wallpaper_clock` | bool | With `idle_wallpaper_seconds`, the clock stays where it is while the rest of Home fades out under the wallpaper, with `header_scrim`'s shade under it when that is set (`false` by default) |
 | `header_scrim` | 0 to 90 | Black at the top edge, in percent, fading out below the header, plus a soft shadow under the clock, date and greeting, so they and the top bar's pills read over a bright wallpaper; 0 or missing draws neither |
-| `wallpaper_order` | `shuffle` or `sequential` | How a collection advances. `shuffle` (the default, and what launchers did before this key existed) avoids repeating the current picture; `sequential` walks the folder in filename order and wraps at the end. An unknown value falls back to `shuffle` |
+| `wallpaper_limit` | 1 to 5000 | How many pictures of `wallpapers/` (in filename order) the collection holds; 100 by default. A larger collection costs a little memory for the list and a longer folder scan when the config loads |
+| `wallpaper_order` | `shuffle`, `sequential` or `shuffle_all` | How a collection advances. `shuffle` (the default, and what launchers did before this key existed) avoids repeating the current picture; `sequential` walks the folder in filename order and wraps at the end; `shuffle_all` shows every picture once in a shuffled order, which survives a restart, then shuffles again. An unknown value falls back to `shuffle` |
 | `wallpaper_dim` | 0 to 90 | Black overlay over wallpaper images, in percent; 0 by default and no shade view at all |
 | `dock_opacity` | 30 to 100 | Opacity of the dock's band, in percent, so a wallpaper shows through it; 100 by default (the cinematic shelf keeps its own translucent band). Launcher settings on the TV offers 100, 70, 50 or 30, which wins until the next theme push or Follow theme |
 | `wallpaper_captions` | bool | With a rotating collection, the shown picture's name under the top-right buttons, from `wallpapers/captions.txt` (`001.jpg<TAB>Dusk over the peaks`, one per line); a picture without a line shows no name (`false` by default) |
@@ -259,7 +260,7 @@ When you apply a theme, its collection replaces the one already on the TV. Use f
 only letters, digits, underscores, dots and hyphens, with no two dots in a row; the theme scripts refuse
 any other name before they change anything on the TV. Images can come from any source; check that you
 have permission to use them. The launcher considers
-up to 100 nonempty images, at most 10 MB each, skips unreadable files and keeps the last good background.
+up to 100 nonempty images (`wallpaper_limit`), at most 10 MB each, skips unreadable files and keeps the last good background.
 An empty collection falls back to `wallpaper.jpg`, or the background colour if no image is available.
 `"wallpaper": false` disables both single-image and collection backgrounds.
 

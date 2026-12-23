@@ -139,6 +139,54 @@ public class WallpaperRotationTest {
         assertTrue(WallpaperRotation.clockSet(1_797_465_600_000L));                // 2026-12-17
     }
 
+
+    @Test
+    public void wallpaperLimitTakesTheFirstPicturesByName() throws IOException {
+        File dir = Files.createTempDirectory("limit").toFile();
+        for (int i = 0; i < 150; i++) touch(dir, String.format(java.util.Locale.ROOT, "%04d.jpg", i), 1);
+
+        List<File> byDefault = WallpaperRotation.images(dir);
+        List<File> raised = WallpaperRotation.images(dir, 1000);
+        List<File> lowered = WallpaperRotation.images(dir, 3);
+
+        assertEquals(100, byDefault.size());
+        assertEquals(150, raised.size());
+        assertEquals(Arrays.asList("0000.jpg", "0001.jpg", "0002.jpg"), names(lowered));
+    }
+
+    @Test
+    public void shuffleAllShowsEveryPictureOnceARoundThenAsksForANewOne() {
+        List<File> images = new java.util.ArrayList<>();
+        for (int i = 0; i < 40; i++) images.add(new File("/w/" + i + ".jpg"));
+        long seed = 42;
+
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        File picture = WallpaperRotation.nextInRound(images, "", seed);
+        while (picture != null) {
+            assertTrue("shown twice in one round: " + picture.getName(), seen.add(picture.getName()));
+            picture = WallpaperRotation.nextInRound(images, picture.getName(), seed);
+        }
+
+        assertEquals(40, seen.size());
+        assertEquals(names(WallpaperRotation.round(images, seed)), names(WallpaperRotation.round(images, seed)));
+        assertNotEquals(names(images), names(WallpaperRotation.round(images, seed)));
+    }
+
+    @Test
+    public void aNewRoundDoesNotStartWithThePictureJustShown() {
+        List<File> images = Arrays.asList(new File("/w/a.jpg"), new File("/w/b.jpg"), new File("/w/c.jpg"));
+        for (long seed = 1; seed < 50; seed++) {
+            String first = WallpaperRotation.round(images, seed).get(0).getName();
+
+            File next = WallpaperRotation.firstOfRound(images, first, seed);
+
+            assertNotEquals(first, next.getName());
+        }
+        assertEquals("a.jpg", WallpaperRotation.firstOfRound(
+                Collections.singletonList(new File("/w/a.jpg")), "a.jpg", 7).getName());
+        assertTrue(WallpaperRotation.validOrder(WallpaperRotation.ORDER_SHUFFLE_ALL));
+    }
+
     private static List<String> names(List<File> files) {
         String[] out = new String[files.size()];
         for (int i = 0; i < out.length; i++) out[i] = files.get(i).getName();

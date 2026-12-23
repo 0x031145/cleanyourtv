@@ -13,12 +13,22 @@ final class WallpaperRotation {
     /** Playback orders persisted in config.json (wallpaper_order). */
     static final String ORDER_SEQUENTIAL = "sequential";
     static final String ORDER_SHUFFLE = "shuffle";
+    /** Every picture once per round, in a shuffled order that outlives a restart, then a fresh shuffle. */
+    static final String ORDER_SHUFFLE_ALL = "shuffle_all";
+
+    /** How many pictures a collection holds by default (wallpaper_limit), and at most. */
+    static final int DEFAULT_LIMIT = 100, MAX_LIMIT = 5000;
 
     static boolean validOrder(String order) {
-        return ORDER_SEQUENTIAL.equals(order) || ORDER_SHUFFLE.equals(order);
+        return ORDER_SEQUENTIAL.equals(order) || ORDER_SHUFFLE.equals(order) || ORDER_SHUFFLE_ALL.equals(order);
     }
 
     static List<File> images(File directory) {
+        return images(directory, DEFAULT_LIMIT);
+    }
+
+    /** The collection's pictures in filename order, the first {@code limit} of them (wallpaper_limit). */
+    static List<File> images(File directory, int limit) {
         List<File> result = new ArrayList<>();
         File[] entries = directory == null ? null : directory.listFiles();
         if (entries == null) return result;
@@ -29,7 +39,7 @@ final class WallpaperRotation {
                     && (name.endsWith(".jpg") || name.endsWith(".jpeg")
                     || name.endsWith(".png") || name.endsWith(".webp"))) {
                 result.add(entry);
-                if (result.size() == 100) break;
+                if (result.size() == limit) break;
             }
         }
         return result;
@@ -77,7 +87,36 @@ final class WallpaperRotation {
         return images.get(0);
     }
 
-    /** Picks the next picture for {@code order}; an unknown order keeps the historical shuffle. */
+    /** The order a round of shuffle_all walks: the collection shuffled by {@code seed}, the same for the same seed. */
+    static List<File> round(List<File> images, long seed) {
+        List<File> order = new ArrayList<>(images);
+        Collections.shuffle(order, new Random(seed));
+        return order;
+    }
+
+    /**
+     * shuffle_all: the picture after {@code previous} in the round {@code seed} shuffles, or null when previous was
+     * the round's last picture and a new round (a new seed) must start. A previous name that is not in the
+     * collection starts the round at its first picture.
+     */
+    static File nextInRound(List<File> images, String previous, long seed) {
+        if (images.isEmpty()) return null;
+        List<File> order = round(images, seed);
+        for (int i = 0; i < order.size(); i++) {
+            if (order.get(i).getName().equals(previous)) return i + 1 < order.size() ? order.get(i + 1) : null;
+        }
+        return order.get(0);
+    }
+
+    /** The first picture of a new round, never the one just shown while there is another. */
+    static File firstOfRound(List<File> images, String previous, long seed) {
+        List<File> order = round(images, seed);
+        if (order.isEmpty()) return null;
+        return order.size() > 1 && order.get(0).getName().equals(previous) ? order.get(1) : order.get(0);
+    }
+
+    /** Picks the next picture for {@code order}; an unknown order keeps the historical shuffle. shuffle_all, which
+     * needs its stored round, is WallpaperPlayer's; anywhere else (the screensaver) it picks as shuffle does. */
     static File pick(List<File> images, String previous, String order, Random random) {
         return ORDER_SEQUENTIAL.equals(order) ? next(images, previous) : pick(images, previous, random);
     }
